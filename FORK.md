@@ -104,6 +104,23 @@ The fork runs upstream's `PtyIo` (`de6cc39`, 0.1.19): the holder's master is non
 
 **Branch bases.** Fork feature branches start from fork master, and fork master tracks `upstream/master` through these syncs. A branch for an upstream PR starts from `upstream/master` and holds only that change, since a PR offers every commit upstream lacks. Each sync also checks every open upstream PR branch against `upstream/master`: one that conflicts gets `upstream/master` merged in, its build and tests rerun, and is pushed; one that still merges cleanly is left alone, so the PR gets no noise commits.
 
+### 2026-11-30: `c0a21b9..779b863` (`upstream/master`)
+
+Merged 4 upstream commits into the fork's `39b44b7` (merge `b168279`). No conflicts. No fork fix needed.
+
+- `5fa2b61` (#350) remote status timestamps kept in snapshots (`remote.rs`, `viewers.rs`, `schema/README.md`), `779b863` (#356) relay reconnect notices kept out of scrollback (`remote.rs`, `remote/tests.rs`, `tests/remote.rs`), `c260930` (#353) the sweep test's future token ahead of the boot clock (`sweep.rs`), and `742ac3e` one `hc wait` per tool call (`SKILL.md`), taken as written.
+- Where it meets the fork: `viewers.rs` auto-merged beside the fork's crash-tail replay, which #350 doesn't touch; `SKILL.md` auto-merged beside the fork's `--screen-first` lines.
+- Open upstream PR branches against `upstream/master` (`git merge-tree`): `perf/holder-gather` (#246), `up/observe-eof` (#184) and `up/title-stack` (#265) all merge cleanly, so none is updated.
+- Built in its own target dir with Zig 0.16.0; clippy and tests with Rust 1.95.0 (CI's).
+
+| Gate (macOS) | branch |
+| --- | --- |
+| `cargo fmt --check` | pass |
+| clippy `--all-targets -D warnings` | pass |
+| `cargo test --locked --no-fail-fast` | 638 passed, 0 failed, 3 ignored (46 targets) |
+
+- Not run: master's suite for a side-by-side count, `cargo deny`, Linux and Windows suites. Not installed with this merge: `just install` restarts the running core.
+
 ### 2026-11-28: `04b6df6..c0a21b9` (`upstream/master`)
 
 Merged `c0a21b9` (fix: isolate core autostart environment) into the fork's `8961615`, adopting upstream's autostart rule in place of the fork's `fix/autostart-service-env` (see its section above). Ten conflicts, each resolved to upstream's side for the environment, keeping the fork's unrelated changes.
