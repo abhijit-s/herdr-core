@@ -104,6 +104,23 @@ The fork runs upstream's `PtyIo` (`de6cc39`, 0.1.19): the holder's master is non
 
 **Branch bases.** Fork feature branches start from fork master, and fork master tracks `upstream/master` through these syncs. A branch for an upstream PR starts from `upstream/master` and holds only that change, since a PR offers every commit upstream lacks. Each sync also checks every open upstream PR branch against `upstream/master`: one that conflicts gets `upstream/master` merged in, its build and tests rerun, and is pushed; one that still merges cleanly is left alone, so the PR gets no noise commits.
 
+### 2026-12-01: `779b863..9b1208b` (`upstream/master`)
+
+Merged 1 upstream commit into the fork's `73a7cdf`. No conflicts. No fork fix needed.
+
+- `9b1208b` logs when a holder link ends (`runtime.rs`, the new `runtime/holder_log.rs`, `terminals.rs`, `tests/ghosts.rs`, `tests/m1.rs`), taken as written.
+- Where it meets the fork: `runtime.rs`, `terminals.rs`, `tests/ghosts.rs` and `tests/m1.rs` auto-merged beside the fork's title-stack restore, crash-tail replay, gathered reads and their tests, which the commit doesn't touch.
+- Open upstream PR branches against `upstream/master` (`git merge-tree`): `perf/holder-gather` (#246), `up/observe-eof` (#184) and `up/title-stack` (#265) all merge cleanly, so none is updated.
+- Built in its own target dir with Zig 0.16.0; clippy and tests with Rust 1.95.0 (CI's).
+
+| Gate (macOS) | branch |
+| --- | --- |
+| `cargo fmt --check` | pass |
+| clippy `--all-targets --locked -D warnings` | pass |
+| `cargo test --locked --no-fail-fast` | 638 passed, 0 failed, 3 ignored (46 targets) |
+
+- Not run: master's suite for a side-by-side count, `cargo deny`, Linux and Windows suites. Not installed with this merge: `just install` restarts the running core.
+
 ### 2026-11-30: `c0a21b9..779b863` (`upstream/master`)
 
 Merged 4 upstream commits into the fork's `39b44b7` (merge `b168279`). No conflicts. No fork fix needed.
