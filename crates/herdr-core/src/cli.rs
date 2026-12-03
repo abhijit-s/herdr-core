@@ -487,11 +487,9 @@ fn run(cmd: Option<Cmd>, json: bool, asked: bool) -> Result<Option<Out>, RpcErro
             // left none (asking without `screen_first` would scroll again).
             // JSON: one object per line.
             if r["pending"] == true {
-                if asked {
-                    println!("{r}");
-                } else {
-                    println!("{}\n[hc] its screen; reading its history...", r["text"].as_str().unwrap_or_default());
-                }
+                let human =
+                    format!("{}\n[hc] its screen; reading its history...", r["text"].as_str().unwrap_or_default());
+                print(&Out { json: r.clone(), human }, asked);
                 while r["pending"] == true {
                     std::thread::sleep(std::time::Duration::from_millis(100));
                     r = call("terminal.read", to(&p))?;
