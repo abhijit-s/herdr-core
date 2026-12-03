@@ -75,6 +75,9 @@ current folder in `foreground.cwd`.
 full-screen app, then restore its view. While its status is `working`,
 `blocked` or `error`, history reads return only the screen immediately,
 marked incomplete with `why` set to that status; no scroll input is sent.
+A stitched read can also be incomplete: `why: gap` means it scrolled past
+blank rows taller than the screen (often a picture) and rows there may be
+missing; `why: unaligned` means it lost its place, and older output is missing.
 `--screen-first` prints the screen at once, then the whole read when the
 scroll is done (`--json`: two lines, the first with `pending: true`).
 

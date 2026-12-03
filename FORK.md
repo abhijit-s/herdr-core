@@ -77,7 +77,7 @@ Fork fixes on upstream's reset, all upstream candidates:
 
 `feat/two-answer-read` (fork change, upstream candidate): a history read of an idle full-screen app (`terminal.read` with `lines` > 0 on the alternate screen) scrolls it with the mouse wheel and stitches the pages (`Core::stitch`), 2.5 to 5.4 s on a first read here, holding the terminal's input meanwhile. A caller that wants something on screen at once had to read twice (`--lines 0`, then `--lines N`). `screen_first: true` (`hc read --screen-first`) answers at once instead.
 
-- RPC: `terminal.read` takes `screen_first` (default false, so existing callers are unchanged). For an app that would be stitched, with no stitched read in memory that covers it: the screen (`how: "screen"`, `complete: false`) with `pending: true`, and the stitch starts in the background (`Core::stitch_soon`, `crates/herdr-core/src/stitch.rs`). A read once it is done (with or without `screen_first`) answers from memory; a read without `screen_first` while it runs queues behind it on the input queue and then answers from memory too. `pending` is only sent when true. Plain terminals, busy apps (`working`, `blocked`, `error`), apps without the wheel and cached reads give the same single answer as without the flag.
+- RPC: `terminal.read` takes `screen_first` (default false, so existing callers are unchanged). For an app that would be stitched, with no stitched read in memory that covers it: the screen (`how: "screen"`, `complete: false`) with `pending: true`, and the stitch starts in the background (`Core::stitch_soon`, `crates/herdr-core/src/stitch.rs`). A read once it is done (with or without `screen_first`) answers from memory; a read without `screen_first` while it runs queues behind it on the input queue and then answers from memory too. `pending` is only sent when true. Plain terminals, busy apps (`working`, `blocked`, `error`), apps without the wheel and cached reads give the same single answer as without the flag. A stitched answer from memory (`Soon::Ready`) carries the same `why` as `stitch` (`gap`, `unaligned`).
 - One background stitch per terminal: `stitch_soon` marks the terminal (`State::stitch_soon`) under the state lock before spawning, and a drop guard clears it on every exit. It is a set of its own, not `stitching`, which pauses viewers and so is set only while the wheel turns, not while the stitch waits behind input. A blocking read that comes meanwhile waits behind it on the input queue and answers from memory (the existing re-check). The stitch itself, its input hold, scroll-back and cache are unchanged.
 - No background rescroll for 30 s (`SOON_EVERY`) after one ends: while its cache holds, reads answer from it; once it is gone (a key cut the stitch short, the pages didn't line up, or the app printed, as a clock or spinner keeps doing) `screen_first` answers with the screen, not pending. A plain time window rather than one keyed on `output_seq`, since a redrawing idle screen moves `output_seq` all the time. Cost: new output within those 30 s isn't stitched by `screen_first`; a read without it still is. The default read is unchanged.
 - The background stitch covers the lines asked for, not more: scrolling further would hold the terminal's input longer for every peek.
@@ -103,6 +103,27 @@ The fork runs upstream's `PtyIo` (`de6cc39`, 0.1.19): the holder's master is non
 ## Upstream syncs
 
 **Branch bases.** Fork feature branches start from fork master, and fork master tracks `upstream/master` through these syncs. A branch for an upstream PR starts from `upstream/master` and holds only that change, since a PR offers every commit upstream lacks. Each sync also checks every open upstream PR branch against `upstream/master`: one that conflicts gets `upstream/master` merged in, its build and tests rerun, and is pushed; one that still merges cleanly is left alone, so the PR gets no noise commits.
+
+### 2026-12-03: `d214843..81a2cb6` (`upstream/master`)
+
+Merged 1 upstream commit into the fork's `17680ff`. Three conflicts, all where upstream's stitched-read `why` meets the fork's `--screen-first` read. One small fork fix.
+
+- `81a2cb6` stitches a full-screen app's history past inline pictures (blank stretches taller than the screen) and says why a stitched read is incomplete (`why: "gap"` or `"unaligned"`), in `stitch.rs`, `api.rs`, `api/types.rs`, `cli.rs`, `SKILL.md`, `schema/hc.openrpc.json`, `tests/stitch.rs` and `tests/fake_tui.py`, taken as written.
+- `crates/herdr-core/src/stitch.rs`: upstream's `Answer` (text, complete, why) replaces `(String, bool)`. The fork keeps its hoisted `ready()`, now returning `Answer`, and `Soon::Ready` carries an `Answer`, so a screen-first answer from memory reports the same `why` as `stitch`.
+- `crates/herdr-core/src/api.rs`: the fork's `screen_first` branch with upstream's `why: why.map(Into::into)` on the stitched answer.
+- `crates/herdr-core/src/SKILL.md`: upstream's `gap` and `unaligned` lines, then the fork's `--screen-first` lines.
+- Fork fix in `crates/herdr-core/src/cli.rs`: upstream's `print()` now ignores a closed stdout (`| head`); the fork's screen-first first line went through `println!`, which panics there, so it goes through `print()` too.
+- `api/types.rs` and `schema/hc.openrpc.json` auto-merged beside the fork's `build`, `screen_first` and `pending` fields.
+- Open upstream PR branches against `upstream/master` (`git merge-tree`): `perf/holder-gather` (#246), `up/observe-eof` (#184) and `up/title-stack` (#265) all merge cleanly, so none is updated.
+- Built in its own target dir with Zig 0.16.0; clippy and tests with Rust 1.95.0 (CI's).
+
+| Gate (macOS) | branch |
+| --- | --- |
+| `cargo fmt --all --check` | pass |
+| clippy `--all-targets --locked -D warnings` | pass |
+| `cargo test --locked --no-fail-fast` | 645 passed, 0 failed, 3 ignored (46 targets) |
+
+- Not run: master's suite for a side-by-side count, `cargo deny`, Linux and Windows suites. Not installed with this merge: `just install` restarts the running core, which waits for the owner.
 
 ### 2026-12-02: `9b1208b..d214843` (`upstream/master`, 0.1.23)
 
