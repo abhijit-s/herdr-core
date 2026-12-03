@@ -403,11 +403,11 @@ async fn terminal_read(core: Ctx<'_>, p: ReadParams) -> Result<ReadResult, RpcEr
         let stitched = if p.screen_first {
             core.stitch_soon(id, lines)
         } else {
-            core.stitch(id, lines).await.map_or(Soon::No, |(text, complete)| Soon::Ready(text, complete))
+            core.stitch(id, lines).await.map_or(Soon::No, Soon::Ready)
         };
         let result = match stitched {
-            Soon::Ready(text, complete) => {
-                ReadResult { text, complete, how: "stitched".into(), why: None, pending: false }
+            Soon::Ready((text, complete, why)) => {
+                ReadResult { text, complete, how: "stitched".into(), why: why.map(Into::into), pending: false }
             }
             plain => {
                 let st = core.lock();
