@@ -104,6 +104,24 @@ The fork runs upstream's `PtyIo` (`de6cc39`, 0.1.19): the holder's master is non
 
 **Branch bases.** Fork feature branches start from fork master, and fork master tracks `upstream/master` through these syncs. A branch for an upstream PR starts from `upstream/master` and holds only that change, since a PR offers every commit upstream lacks. Each sync also checks every open upstream PR branch against `upstream/master`: one that conflicts gets `upstream/master` merged in, its build and tests rerun, and is pushed; one that still merges cleanly is left alone, so the PR gets no noise commits.
 
+### 2026-12-04: `81a2cb6..53ff0d0` (`upstream/master`)
+
+Merged 1 upstream commit into the fork's `ac567dc`. One conflict, where upstream's cancellable wait meets the fork's `--screen-first` read. No fork fix needed.
+
+- `53ff0d0` cancels a wait when its caller disconnects (`server::request_cancelled`, in `server.rs`, `remote.rs`, `api.rs`, `api/run.rs` and `tests/m7.rs`), taken as written.
+- `crates/herdr-core/src/api/run.rs`: upstream's `tokio::select!` over `request_cancelled()` and `watch`, with the fork's `screen_first: false` on the finished read inside the `watch` arm, so a run's closing read stays the plain read it was.
+- `api.rs` and `tests/m7.rs` auto-merged beside the fork's `screen_first` read and tests.
+- Open upstream PR branches against `upstream/master` (`git merge-tree`): `perf/holder-gather` (#246), `up/observe-eof` (#184) and `up/title-stack` (#265) all merge cleanly, so none is updated.
+- Built in its own target dir with Zig 0.16.0; clippy and tests with Rust 1.95.0 (CI's).
+
+| Gate (macOS) | branch |
+| --- | --- |
+| `cargo fmt --all --check` | pass |
+| clippy `--all-targets --locked -D warnings` | pass |
+| `cargo test --locked --no-fail-fast` | 646 passed, 1 failed, 3 ignored (46 targets); the failure, `m4` `planned_restart_keeps_the_draft_and_its_original_deadline` ("forgot the draft"), passed on two reruns, so it reads as timing under load |
+
+- Not run: master's suite for a side-by-side count, `cargo deny`, Linux and Windows suites. Not installed with this merge: `just install` restarts the running core, which waits for the owner.
+
 ### 2026-12-03: `d214843..81a2cb6` (`upstream/master`)
 
 Merged 1 upstream commit into the fork's `17680ff`. Three conflicts, all where upstream's stitched-read `why` meets the fork's `--screen-first` read. One small fork fix.
