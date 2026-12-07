@@ -33,14 +33,14 @@ Fork fixes on upstream's reset, all upstream candidates:
 - Crash-replay limits, accepted: if a different job is in front at that first poll (`less`, `make`, or an agent that hasn't reported yet), the ended job's tail is replayed onto it, so it can show the old job's last word and count a turn when it exits. A job that starts, reports and ends entirely while the core is down is not counted.
 - Behaviour change accepted with upstream's rule (the fork's own reporter tracking is dropped, see the 0.1.20 sync): an agent inside a nested shell in a tab (`bash`, `nix develop`, `poetry shell`) keeps its last status after it exits, until that shell exits; a job stopped with Ctrl-Z at a plain prompt has its status cleared, as does a status the shell itself reported.
 - Tests: `tests/m7.rs` `a_launch_task_ends_when_the_agent_given_it_exits_to_its_shell` (Herdr's wrapper shape: the agent, then `exec sh -i`; with its status left, and cleared before it exits, which fails without the no-status fix); `tests/m5.rs` `a_job_that_exits_to_its_shell_takes_its_status_with_it` (the `status` and `turn` events of the reset), `a_jobs_status_survives_a_core_restart_or_crash_and_still_ends_with_it` (a restart or crash keeps a running job's status, and after its reset a restart or crash leaves it reset), `a_crash_replay_does_not_bring_back_a_job_that_ended_at_its_shell` (it waits for the reset on disk, then: no status right after adoption and no second turn; without the crash-replay fix it reads `working` after adoption), `a_job_started_after_the_shell_was_saved_adopts_with_its_status` (polls 5 s apart: a job reports a sub-record that isn't saved yet, the core dies, and the new core's first poll brings it back; dropping waiting tails fails it). On Linux both check the new core's `HC_FOREGROUND_MS` in `/proc/<pid>/environ`. A macOS core started through launchd gets its environment over a socket, which `ps` doesn't show, so there the 5 s test's timing is the check: no replay 1.5 s after adoption, then the replay. A possible CI flake in that test: it relies on the old core's next poll being 2–3 s away when `crash()` runs (the shell was saved about 2 s after a poll). A loaded runner that delays the job's report by that much lets a poll see the job and save it, and the "saved with the shell in front" assertion fails. The holder-can't-say wait has no test: making the foreground query fail on cue needs a fault hook in the holder.
-- Files: `crates/herdr-core/src/{foreground.rs, runtime.rs, viewers.rs}`, `crates/herdr-core/tests/{m5.rs, m7.rs}`
+- Files: `crates/herdr-core/src/{foreground.rs, runtime.rs, runtime/holders.rs, viewers.rs}`, `crates/herdr-core/tests/{m5.rs, m7.rs}`
 
 ### An adoption announces the status it changed
 
 `15f9f14` (fork fix, upstreamed as herdrdev/herdr-core #183, `63de05a`, in 0.1.21; the code and tests are upstream's). The fork's only addition is that the deferred crash-tail replay above goes through the same `Core::replay_crash_tail`, so it announces too. Adopting a holder without a handover (a core start after a crash, or the relink after reading a holder fails) replayed the tail's OSC 7501 reports into the record but never told subscribers, so `hc get` said one word while event streams kept the old one until they resubscribed. The relink case happens inside a live core with subscribers attached. The core compares the status facts before and after the replay and emits one `status` event with the final facts when they differ, none when the tail only repeats what subscribers already heard. Turn counting and `status_ms` are unchanged.
 
 - Tests: `runtime::tests::adopting_a_holder_announces_a_status_its_tail_changed`, `adopting_a_holder_whose_tail_repeats_the_status_announces_nothing`.
-- Files: `crates/herdr-core/src/runtime.rs`, `crates/herdr-core/src/runtime/tests.rs`
+- Files: `crates/herdr-core/src/runtime/holders.rs`, `crates/herdr-core/src/runtime/tests.rs`
 
 ### The holder gathers a burst of small reads into one frame
 
@@ -48,7 +48,7 @@ Fork fixes on upstream's reset, all upstream candidates:
 
 - Cost: a write within 1 ms of a small one waits one sleep (macOS: 200 µs asked, about 270 µs taken; see the PR for latency percentiles).
 - Tests: `holder::tests` (a lone write and a small write after a big read take nothing after them; a burst arrives in far fewer frames with the same bytes in order; the cap; the wait shrinking and growing back; an end or error after gathered bytes), `tests/m1.rs` `a_burst_of_tiny_writes_arrives_gathered_and_whole` (20000 five-byte writes: every byte in order before the exit, under a tenth as many frames), `releasing_a_terminal_mid_burst_stops_it_cleanly`.
-- Files: `crates/herdr-core/src/{holder.rs, platform/mod.rs, platform/unix.rs, platform/windows.rs}`, `crates/herdr-core/tests/m1.rs`
+- Files: `crates/herdr-core/src/{holder.rs, platform/mod.rs, platform/unix.rs, platform/windows_pty.rs}`, `crates/herdr-core/tests/m1.rs`
 
 ### An autostarted core takes the service manager's environment (superseded)
 
@@ -71,7 +71,7 @@ Fork fixes on upstream's reset, all upstream candidates:
 - Also kept as before: a viewer that fell behind is repainted with a title only when the title isn't empty (`paint`), so an empty title restored during that backlog leaves its screen's old one. The terminal's `title` and event are right.
 - Upstream's three questions: does the app act on it? No: the core keeps terminal state, and the app shows the title the core reports and the one its own screen parses. Can only the app see it? No: the core sees the program's output. Can a mod not do it? Yes: no mod can know the title a program saved. Verdict A (as is).
 - Tests: `ghostty_vt` `the_title_stack_pops_in_order_and_an_empty_pop_restores_nothing`, `an_icon_title_entry_takes_a_slot_but_restores_no_window_title`, `the_title_stack_keeps_the_newest_ten`, `an_index_reads_or_replaces_a_saved_title_in_place`, `a_restored_title_stack_keeps_the_newest_ten_and_no_control_characters`; `relay::tests::a_restored_title_reaches_the_screen_and_viewers_as_an_osc_title` (Neovim's whole trace, at once and byte by byte, and restoring an empty title), `a_restore_with_nothing_saved_or_no_window_title_changes_nothing`, `title_stack_sequences_follow_xterms_parameters`; `runtime::tests::a_restored_title_is_announced_like_any_title_change`; `tests/m1.rs` `a_title_a_program_saved_comes_back_when_it_restores_it_even_after_a_restart` (fails if the new core doesn't set the saved stack).
-- Files: `crates/ghostty-vt/src/{lib.rs, tests.rs}`, `crates/herdr-core/src/{relay.rs, runtime.rs, runtime/tests.rs, terminals.rs}`, `crates/herdr-core/tests/m1.rs`
+- Files: `crates/ghostty-vt/src/{lib.rs, tests.rs}`, `crates/herdr-core/src/{relay.rs, runtime.rs, runtime/holders.rs, runtime/tests.rs, terminals.rs}`, `crates/herdr-core/tests/m1.rs`
 
 ### A read can give the screen first
 
@@ -84,7 +84,7 @@ Fork fixes on upstream's reset, all upstream candidates:
 - CLI: `hc read t --lines N --screen-first` prints the screen with `[hc] its screen; reading its history...`, then asks again with `screen_first` every 100 ms until nothing is pending, and prints that: the stitched read, or the screen marked incomplete when the background stitch left none (so the CLI never scrolls twice). `--json`: one object per line, the first with `pending: true`. One answer when nothing is pending.
 - Why a flag and not a streaming read: it fits the plain request/response every client already speaks (no channel, framed mode or credit), the warm cache is useful on its own (a client can prefetch), and the second answer is an ordinary read. A client wanting a push instead can wait on the read it makes next.
 - Tests: `tests/stitch_screen_first.rs` (`the_screen_comes_at_once_and_the_history_from_memory_after`, `many_screen_first_reads_scroll_only_once`, `the_cli_prints_the_screen_then_the_whole_read`, `plain_and_busy_terminals_give_one_answer`, `an_idle_screen_that_keeps_redrawing_is_scrolled_once`, `a_background_stitch_a_key_cut_short_is_not_tried_again_at_once`), `runtime::tests::screen_first_reads_start_one_background_stitch_per_terminal` (counts tasks with the input queue held; 5 without the guard).
-- Files: `crates/herdr-core/src/{stitch.rs, runtime.rs, runtime/tests.rs, api.rs, api/types.rs, api/run.rs, cli.rs, SKILL.md}`, `crates/herdr-core/tests/stitch_screen_first.rs`, `docs/commands.md`, `schema/hc.openrpc.json`
+- Files: `crates/herdr-core/src/{stitch.rs, runtime.rs, runtime/tests.rs, api.rs, api/types.rs, api/run.rs, cli.rs}`, `crates/herdr-core/tests/stitch_screen_first.rs`, `docs/commands.md`, `schema/hc.openrpc.json`
 
 ### Test waits
 
@@ -103,6 +103,30 @@ The fork runs upstream's `PtyIo` (`de6cc39`, 0.1.19): the holder's master is non
 ## Upstream syncs
 
 **Branch bases.** Fork feature branches start from fork master, and fork master tracks `upstream/master` through these syncs. A branch for an upstream PR starts from `upstream/master` and holds only that change, since a PR offers every commit upstream lacks. Each sync also checks every open upstream PR branch against `upstream/master`: one that conflicts gets `upstream/master` merged in, its build and tests rerun, and is pushed; one that still merges cleanly is left alone, so the PR gets no noise commits.
+
+### 2026-12-07: `53ff0d0..23bae62` (`upstream/master`)
+
+Merged 9 upstream commits into the fork's `b078384`. Five conflicts, two of them where upstream moved code the fork changes into new files. No fork fix needed.
+
+- `469c7c3` streams terminal size and control changes to clients; `0b968a2` adds Herdr Home (`home/`, `remote/peers.rs`, `remote/route.rs`, `machines/home.rs`, `platform/home_service.rs`, `tests/home/`), splits the holder-adoption code out of `runtime.rs` into `runtime/holders.rs` and the ConPTY code out of `platform/windows.rs` into `platform/windows_pty.rs` and `platform/windows_console.rs`, regenerates `THIRD-PARTY-NOTICES` for its new dependencies, and adds a Windows clippy pass to `just lint`; `e7e842e`, `9333532`, `f35a668`, `f3add5c`, `23bae62` home, run, ls and wait fixes; `b785a97`, `b34f718` rewrite the agent skill (`SKILL.md`). All taken as written.
+- `crates/herdr-core/src/runtime.rs`: upstream's (the adoption code is gone from it). The fork's crash-tail changes to that code are re-applied in `runtime/holders.rs`: `Core::replay_crash_tail` beside `adopt`, the deferred tail (`st.crash_tails`) when the saved record had its root shell in front, and the title stack set on a saved screen (`st.reg.titles`). The fork's `State` fields and the handover's title save stay in `runtime.rs`, auto-merged.
+- `crates/herdr-core/src/platform/windows.rs`: upstream's. The fork's `PtyOutput` for ConPTY's `File` (`read_now` returns `Ok(None)`, the holder doesn't gather there) moves to `platform/windows_pty.rs`, after `Pty::spawn`.
+- `crates/herdr-core/src/stitch.rs`: upstream's `StitchGuard`, `CancelOnDrop` and `cache_capture`, after the fork's `ready`, `Soon` and `Soonish`; `stitch` takes upstream's `self: &Arc<Self>` and keeps the fork's shared `ready`.
+- `crates/herdr-core/src/SKILL.md`: upstream's rewrite, which no longer describes `hc read` options; the fork's two `--screen-first` lines are dropped with the stitched-read paragraph they followed. `hc read --help` and `docs/commands.md` still document the flag.
+- `crates/ghostty-vt/src/tests.rs`: the fork's title-stack tests, then upstream's soft-wrap paint tests.
+- `THIRD-PARTY-NOTICES`, `Cargo.lock` and `Cargo.toml` equal upstream's (the fork adds no dependency), so nothing to regenerate.
+- Open upstream PR branches against `upstream/master` (`git merge-tree`): `up/observe-eof` (#184) merges cleanly and is left alone; `up/title-stack` (#265, `ghostty-vt/src/tests.rs`, `runtime.rs`) and `perf/holder-gather` (#246, `platform/windows.rs`) conflict the same way and get `upstream/master` merged in.
+- Built in its own target dir with Zig 0.16.0; clippy and tests with Rust 1.95.0 (CI's).
+
+| Gate (macOS) | branch |
+| --- | --- |
+| `cargo fmt --all --check` | pass |
+| clippy `--all-targets --locked -D warnings` | pass |
+| clippy for `x86_64-pc-windows-msvc` (`just lint`'s Windows type-check, Zig stubbed) | pass |
+| `cargo test --locked --no-fail-fast` | 760 passed, 7 failed, 4 ignored (47 targets) |
+
+- The failures: `issue85` `a_retried_first_message_stays_pending_until_the_delivered_task_finishes` and `an_unsent_template_message_stays_visible_in_get`, `login_environment` `login_profile_output_is_bounded_while_it_runs` and `home` `lifecycle::private_home_init_recovers_a_stale_primary_and_can_move_to_public` (port in use) pass when rerun alone, so they read as load. `distribution` `a_machine_of_another_cpu_gets_the_released_build_for_it` fails in the suite and passes alone in 9.7 s against its 10 s wait. `home` `membership::join_supports_code_arg_ssh_target_and_tty_enter_prompt` and `transport::relay_off_unreachable_message_and_instant_inbound_shared_connection` fail every time here: they join a member named `mac`, and a core takes its name from the hostname, which on this machine is `Mac`, so the Home already has a `mac`. Upstream's tests, untouched by the fork.
+- Not run: master's suite for a side-by-side count, `cargo deny` (not installed), Linux and Windows suites. Not installed with this merge: `just install` restarts the running core, which waits for the owner.
 
 ### 2026-12-04: `81a2cb6..53ff0d0` (`upstream/master`)
 
