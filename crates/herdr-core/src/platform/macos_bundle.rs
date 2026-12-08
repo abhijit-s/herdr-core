@@ -34,10 +34,10 @@ pub fn verify(path: &Path, local: bool) -> io::Result<()> {
     if verify(REQUIREMENT).is_ok() {
         return Ok(());
     }
-    // Explicit local builds can be ad-hoc, but another team's signature is never ours.
+    // Explicit local builds can be ad-hoc or self-signed, but another team's signature is never ours.
     if local {
         let out = Command::new("/usr/bin/codesign").arg("-dv").arg(path).output()?;
-        if String::from_utf8_lossy(&out.stderr).lines().any(|line| line == "Signature=adhoc") {
+        if String::from_utf8_lossy(&out.stderr).lines().any(|line| line == "TeamIdentifier=not set") {
             return verify("=identifier \"dev.herdr.core\"");
         }
     }
