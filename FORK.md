@@ -99,6 +99,13 @@ Fork fixes on upstream's reset, all upstream candidates:
 
 `fix/tests-launchd-env` and `fix/ssh-agent-test-env` (fork PRs #10 and #12) are upstream as herdrdev/herdr-core #251 (`e524219`) and #253 (`0802e7c`), in 0.1.21: `tests/foreground.rs`'s exec'd-agent tests wait for the agent's first report before checking its status, and `platform::environment_tests::a_restart_refreshes_only_a_dead_saved_ssh_agent_socket` waits until the dead socket refuses connections. Fork only: tests run the runner's own `python3` by its full path (`tests/common/mod.rs` `python3()`).
 
+### macOS login-session test builds with the IPC listener
+
+`31abf63` (fork fix, upstream PR candidate, not opened): upstream's `platform::Listener` (`crates/herdr-core/src/platform/unix_ipc.rs:103`) wraps a Unix socket or a loopback TCP listener and offers only `incoming()`, so upstream's `macos_session::tests::the_last_repair_is_observed_after_interrupted_handshakes`, which calls `accept()`, does not compile on macOS (`cargo test` and clippy `--all-targets` there fail at `listener.accept()`). Its three accepts take the next incoming stream instead (`listener.incoming().next().unwrap().unwrap()`); the stream is the platform `Stream`, whose `set_read_timeout` and `Read` the test already uses. Upstream's macOS CI job (`.github/workflows/ci.yml`, clippy `--all-targets` on `aarch64-apple-darwin`) fails on it too.
+
+- Also `e661f21` (fork fix, upstream PR candidate, not opened): the macOS CI test step names `--test network` where upstream's names `--test home`, a target that no longer exists.
+- Files: `crates/herdr-core/src/platform/macos_session.rs`, `.github/workflows/ci.yml`
+
 ## Not carried
 
 ### Blocking PTY reads with a signal wake (upstream #202)
@@ -113,11 +120,35 @@ The fork runs upstream's `PtyIo` (`de6cc39`, 0.1.19): the holder's master is non
 
 **Branch bases.** Fork feature branches start from fork master, and fork master tracks `upstream/master` through these syncs. A branch for an upstream PR starts from `upstream/master` and holds only that change, since a PR offers every commit upstream lacks. Each sync also checks every open upstream PR branch against `upstream/master`: one that conflicts gets `upstream/master` merged in, its build and tests rerun, and is pushed; one that still merges cleanly is left alone, so the PR gets no noise commits.
 
+### 2026-12-09: `a3e16bb..35ece25` (`upstream/master`)
+
+Merged 7 upstream commits into the fork's `d05e59e` (merge `480603f`). No conflicts. Two fork fixes, both for macOS and both upstream candidates.
+
+- `a3e16bb` replaces Herdr Home with an admin-device network: `home/`, `machines/home.rs`, `platform/home_service.rs` and `tests/home/` are deleted; `network/` (chain, client, invites, join, links, login, net, proxy, rpc, store, supervisor, sync), `cli/network.rs`, `tests/network/` and a loopback TCP fallback for the core's socket (`platform/unix_ipc.rs`, `platform/unix_tcp.rs`, `tests/tcp_fallback.rs`) are new. `a5d5c70`, `d41ef50`, `bcb7b18`, `971445c`, `35ece25` network fixes; `e2feb90` sandbox TCP, proxy and CA support and `hc machine add --hidden`. All taken as written.
+- Where it meets the fork: `api.rs`, `api/types.rs`, `cli.rs`, `cli/update.rs`, `holder.rs`, `lib.rs`, `platform/mod.rs`, `platform/unix.rs`, `runtime.rs`, `runtime/holders.rs`, `docs/commands.md` and `schema/hc.openrpc.json` auto-merged beside the fork's build tag, gathered reads, crash tails, title stack and `screen_first`. `git diff --stat upstream/master` after the merge lists the same files and line counts as `git diff --stat 23bae62 d05e59e` before it, plus the fix below.
+- Fork fix `31abf63` in `crates/herdr-core/src/platform/macos_session.rs`: see "macOS login-session test builds with the IPC listener" above.
+- Fork fix `e661f21` in `.github/workflows/ci.yml`: the macOS test step passes `--test network`, not upstream's `--test home`, a target `tests/home/`'s removal took away; with it cargo stops before running any test.
+- Consumer impact (herdr-app and scripts): `hc home` is gone, replaced by hidden `hc login`, `hc invite`, `hc join` and `hc network`; RPC `home.block`, `home.status` and `home.leave` become `network.*`, `machine.block` and `machine.access`. `hc machine add --temp` stays as an alias of `--hidden` (the field is still `temporary`). `MachineView` (`machine.list`, `remote.rs`) renames `home` to `network` and `shadows_home` to `shadows_network`, and adds `key`, `admin`, `inbound`, `outbound` and `expires_at`.
+- Open upstream PR branches against `upstream/master` (`git merge-tree`): `perf/holder-gather` (#246), `up/observe-eof` (#184) and `up/title-stack` (#265) all merge cleanly, so none is updated.
+- Built in its own target dir with Zig 0.16.0; clippy and tests with Rust 1.95.0 (CI's).
+
+| Gate (macOS) | branch |
+| --- | --- |
+| `cargo fmt --all --check` | pass |
+| clippy `--all-targets --locked -D warnings` | pass |
+| clippy for `x86_64-pc-windows-msvc` (`just lint`'s Windows type-check, Zig stubbed) | pass |
+| clippy, Rust 1.100 | 4 errors in upstream code (`chunks_exact_to_as_chunks` in `network/chain.rs:659` and `platform/unix_tcp.rs:85`, `question_mark` in `network/proxy.rs:109`, `needless_bool` in `platform/unix.rs:362`); not a gate |
+| `cargo test --locked --no-fail-fast` | 726 passed, 3 failed, 4 ignored (48 result lines); `tests/network` 8 passed, `tests/tcp_fallback` 1 passed |
+| the three failures alone | 3 passed |
+
+- The failures: `distribution` `a_machine_of_another_cpu_gets_the_released_build_for_it` (10.6 s alone against its 10 s wait), `login_environment` `login_profile_output_is_bounded_while_it_runs` and `run` `a_program_that_says_it_stopped_working_returns_and_a_slow_one_keeps_running` ("still running as t2") pass when rerun alone, so they read as load; the first two failed the same way in earlier syncs.
+- Not run: master's suite for a side-by-side count, plain `upstream/master`'s suite, `cargo deny` (not installed), Linux and Windows suites. Not installed with this merge: `just install` restarts the running core, which waits for the owner.
+
 ### 2026-12-07: `53ff0d0..23bae62` (`upstream/master`)
 
 Merged 9 upstream commits into the fork's `b078384`. Five conflicts, two of them where upstream moved code the fork changes into new files. No fork fix needed.
 
-- `469c7c3` streams terminal size and control changes to clients; `0b968a2` adds Herdr Home (`home/`, `remote/peers.rs`, `remote/route.rs`, `machines/home.rs`, `platform/home_service.rs`, `tests/home/`), splits the holder-adoption code out of `runtime.rs` into `runtime/holders.rs` and the ConPTY code out of `platform/windows.rs` into `platform/windows_pty.rs` and `platform/windows_console.rs`, regenerates `THIRD-PARTY-NOTICES` for its new dependencies, and adds a Windows clippy pass to `just lint`; `e7e842e`, `9333532`, `f35a668`, `f3add5c`, `23bae62` home, run, ls and wait fixes; `b785a97`, `b34f718` rewrite the agent skill (`SKILL.md`). All taken as written.
+- `469c7c3` streams terminal size and control changes to clients; `0b968a2` adds Herdr Home (`home/`, `remote/peers.rs`, `remote/route.rs`, `machines/home.rs`, `platform/home_service.rs`, `tests/home/`; upstream replaced Home with the admin-device network, see the 2026-12-09 sync, and `remote/peers.rs` and `remote/route.rs` are what remains of it), splits the holder-adoption code out of `runtime.rs` into `runtime/holders.rs` and the ConPTY code out of `platform/windows.rs` into `platform/windows_pty.rs` and `platform/windows_console.rs`, regenerates `THIRD-PARTY-NOTICES` for its new dependencies, and adds a Windows clippy pass to `just lint`; `e7e842e`, `9333532`, `f35a668`, `f3add5c`, `23bae62` home, run, ls and wait fixes; `b785a97`, `b34f718` rewrite the agent skill (`SKILL.md`). All taken as written.
 - `crates/herdr-core/src/runtime.rs`: upstream's (the adoption code is gone from it). The fork's crash-tail changes to that code are re-applied in `runtime/holders.rs`: `Core::replay_crash_tail` beside `adopt`, the deferred tail (`st.crash_tails`) when the saved record had its root shell in front, and the title stack set on a saved screen (`st.reg.titles`). The fork's `State` fields and the handover's title save stay in `runtime.rs`, auto-merged.
 - `crates/herdr-core/src/platform/windows.rs`: upstream's. The fork's `PtyOutput` for ConPTY's `File` (`read_now` returns `Ok(None)`, the holder doesn't gather there) moves to `platform/windows_pty.rs`, after `spawn_pty`.
 - `crates/herdr-core/src/stitch.rs`: upstream's `StitchGuard`, `CancelOnDrop` and `cache_capture`, after the fork's `ready`, `Soon` and `Soonish`; `stitch` takes upstream's `self: &Arc<Self>` and keeps the fork's shared `ready`.
@@ -134,7 +165,7 @@ Merged 9 upstream commits into the fork's `b078384`. Five conflicts, two of them
 | clippy for `x86_64-pc-windows-msvc` (`just lint`'s Windows type-check, Zig stubbed) | pass |
 | `cargo test --locked --no-fail-fast` | 760 passed, 7 failed, 4 ignored (47 targets) |
 
-- The failures: `issue85` `a_retried_first_message_stays_pending_until_the_delivered_task_finishes` and `an_unsent_template_message_stays_visible_in_get`, `login_environment` `login_profile_output_is_bounded_while_it_runs` and `home` `lifecycle::private_home_init_recovers_a_stale_primary_and_can_move_to_public` (port in use) pass when rerun alone, so they read as load. `distribution` `a_machine_of_another_cpu_gets_the_released_build_for_it` fails in the suite and passes alone in 9.7 s against its 10 s wait. `home` `membership::join_supports_code_arg_ssh_target_and_tty_enter_prompt` and `transport::relay_off_unreachable_message_and_instant_inbound_shared_connection` fail every time here: they join a member named `mac`, and a core takes its name from the hostname, which on this machine is `Mac`, so the Home already has a `mac`. Upstream's tests, untouched by the fork.
+- The failures: `issue85` `a_retried_first_message_stays_pending_until_the_delivered_task_finishes` and `an_unsent_template_message_stays_visible_in_get`, `login_environment` `login_profile_output_is_bounded_while_it_runs` and `home` `lifecycle::private_home_init_recovers_a_stale_primary_and_can_move_to_public` (port in use) pass when rerun alone, so they read as load. `distribution` `a_machine_of_another_cpu_gets_the_released_build_for_it` fails in the suite and passes alone in 9.7 s against its 10 s wait. `home` `membership::join_supports_code_arg_ssh_target_and_tty_enter_prompt` and `transport::relay_off_unreachable_message_and_instant_inbound_shared_connection` fail every time here: they join a member named `mac`, and a core takes its name from the hostname, which on this machine is `Mac`, so the Home already has a `mac`. Upstream's tests, untouched by the fork, and gone with Home (`tests/home/`).
 - Not run: master's suite for a side-by-side count, `cargo deny` (not installed), Linux and Windows suites. Not installed with this merge: `just install` restarts the running core, which waits for the owner.
 
 ### 2026-12-04: `81a2cb6..53ff0d0` (`upstream/master`)
