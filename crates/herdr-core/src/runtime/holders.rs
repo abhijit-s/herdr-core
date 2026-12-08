@@ -48,10 +48,33 @@ impl Core {
         sockets.sort();
         let mut adopted = HashSet::new();
         for socket in sockets {
-            match platform::connect(&socket) {
+            let connected = match platform::connect(&socket) {
+                Err(err)
+                    if matches!(
+                        err.kind(),
+                        io::ErrorKind::TimedOut
+                            | io::ErrorKind::Interrupted
+                            | io::ErrorKind::ConnectionReset
+                            | io::ErrorKind::UnexpectedEof
+                    ) =>
+                {
+                    std::thread::sleep(Duration::from_millis(50));
+                    platform::connect(&socket)
+                }
+                other => other,
+            };
+            match connected {
                 Ok(stream) => adopted.extend(self.take_over(stream, false, &socket, None)?),
-                Err(_) => {
-                    platform::remove_endpoint(&socket); // its holder is gone
+                Err(err)
+                    if matches!(
+                        err.kind(),
+                        io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound | io::ErrorKind::InvalidData
+                    ) =>
+                {
+                    platform::remove_endpoint(&socket); // holder is gone or stale port reused
+                }
+                Err(err) => {
+                    eprintln!("core: kept holder endpoint {} after transient error: {err}", socket.display());
                 }
             }
         }
