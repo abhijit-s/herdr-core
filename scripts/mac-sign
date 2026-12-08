@@ -13,7 +13,9 @@ sign_target() {
   codesign --verify --strict "$bin"
 }
 if [[ -z ${APPLE_CERTIFICATE_P12:-} && -z ${APPLE_CERTIFICATE_PASSWORD:-} ]]; then
-  sign_target --sign -
+  # macOS keys an ad-hoc build's privacy grants to its content hash, so every rebuild
+  # asks again; a named local identity keeps the grants across rebuilds.
+  sign_target --sign "${HC_SIGN_IDENTITY:--}"
   exit 0
 fi
 : "${APPLE_CERTIFICATE_P12:?missing certificate}"

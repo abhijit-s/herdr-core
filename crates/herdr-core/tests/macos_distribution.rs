@@ -58,7 +58,8 @@ fn script(s: &Scratch, name: &str, args: impl IntoIterator<Item = impl AsRef<OsS
         .env("PATH", format!("{}:{}", s.root.join("tools").display(), std::env::var("PATH").unwrap()))
         .env("CALLS", s.root.join("calls"))
         .env_remove("APPLE_CERTIFICATE_P12")
-        .env_remove("APPLE_CERTIFICATE_PASSWORD");
+        .env_remove("APPLE_CERTIFICATE_PASSWORD")
+        .env_remove("HC_SIGN_IDENTITY");
     cmd
 }
 
@@ -77,6 +78,23 @@ fn mac_sign_uses_runtime_and_entitlements_even_for_ad_hoc_builds() {
     let lines: Vec<_> = calls.lines().collect();
     assert!(lines[0].ends_with("/Contents/MacOS/herdr-core"), "nested executable first: {calls}");
     assert!(lines[1].ends_with("/herdr-core"), "then bundle: {calls}");
+}
+
+#[test]
+fn mac_sign_uses_a_named_local_identity_when_given() {
+    let s = Scratch::new();
+    stub(&s, "codesign", "exit 0");
+    std::fs::create_dir_all(s.root.join("herdr-core/Contents/MacOS")).unwrap();
+    let out =
+        script(&s, "mac-sign", [s.root.join("herdr-core")]).env("HC_SIGN_IDENTITY", "herdr-dev").output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let calls = std::fs::read_to_string(s.root.join("calls")).unwrap();
+    let signs: Vec<_> = calls.lines().filter(|line| line.starts_with("codesign --force")).collect();
+    assert_eq!(signs.len(), 2, "{calls}");
+    assert!(
+        signs.iter().all(|sign| sign.contains("--sign herdr-dev") && sign.contains("--identifier dev.herdr.core")),
+        "{calls}"
+    );
 }
 
 #[test]

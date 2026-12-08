@@ -86,6 +86,15 @@ Fork fixes on upstream's reset, all upstream candidates:
 - Tests: `tests/stitch_screen_first.rs` (`the_screen_comes_at_once_and_the_history_from_memory_after`, `many_screen_first_reads_scroll_only_once`, `the_cli_prints_the_screen_then_the_whole_read`, `plain_and_busy_terminals_give_one_answer`, `an_idle_screen_that_keeps_redrawing_is_scrolled_once`, `a_background_stitch_a_key_cut_short_is_not_tried_again_at_once`), `runtime::tests::screen_first_reads_start_one_background_stitch_per_terminal` (counts tasks with the input queue held; 5 without the guard).
 - Files: `crates/herdr-core/src/{stitch.rs, runtime.rs, runtime/tests.rs, api.rs, api/types.rs, api/run.rs, cli.rs}`, `crates/herdr-core/tests/stitch_screen_first.rs`, `docs/commands.md`, `schema/hc.openrpc.json`
 
+### A named local signing identity
+
+`fix/stable-local-signing` (fork only): macOS keys an ad-hoc signed build's privacy grants (Calendars, Reminders, files) to its content hash, so every local rebuild asked for them again and left a new entry in System Settings. With `HC_SIGN_IDENTITY` set to a certificate in the login keychain, `scripts/mac-sign` signs local builds with it instead of `-`, and macOS keeps the grants across rebuilds. Unset, local builds stay ad-hoc. Release signing (`APPLE_CERTIFICATE_P12`) is unchanged.
+
+- Verification: `platform::macos_bundle::verify` accepts a local build with no team identifier (ad-hoc or self-signed) when its identifier is `dev.herdr.core`; a signature from another team is still refused.
+- Setup: a self-signed code-signing certificate named `herdr-dev` in the login keychain, and `export HC_SIGN_IDENTITY=herdr-dev` (dotfiles `zsh/env-osx.zsh`).
+- Tests: `tests/macos_distribution.rs` `mac_sign_uses_a_named_local_identity_when_given`; the other tests clear `HC_SIGN_IDENTITY` so a developer's setting cannot change them.
+- Files: `scripts/mac-sign`, `crates/herdr-core/src/platform/macos_bundle.rs`, `crates/herdr-core/tests/macos_distribution.rs`
+
 ### Test waits
 
 `fix/tests-launchd-env` and `fix/ssh-agent-test-env` (fork PRs #10 and #12) are upstream as herdrdev/herdr-core #251 (`e524219`) and #253 (`0802e7c`), in 0.1.21: `tests/foreground.rs`'s exec'd-agent tests wait for the agent's first report before checking its status, and `platform::environment_tests::a_restart_refreshes_only_a_dead_saved_ssh_agent_socket` waits until the dead socket refuses connections. Fork only: tests run the runner's own `python3` by its full path (`tests/common/mod.rs` `python3()`).
