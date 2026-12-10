@@ -26,6 +26,7 @@ pub struct Core {
     pub info: CoreInfo,
     pub(crate) network: Mutex<Option<Arc<crate::network::Network>>>,
     pub(crate) network_enrollment: crate::network::Enrollment,
+    pub(crate) network_login: crate::network::LoginFlow,
     pub login_session: Option<platform::LoginSession>,
     pub started: Instant,
     pub stop: Notify,
@@ -254,6 +255,7 @@ impl Core {
             info,
             network: Default::default(),
             network_enrollment: Default::default(),
+            network_login: Default::default(),
             login_session: platform::login_session(),
             started: Instant::now(),
             stop: Notify::new(),
@@ -278,10 +280,6 @@ impl Core {
     /// `run` reports it).
     pub fn settings(&self) -> crate::config::Config {
         crate::config::load(&self.paths.config).unwrap_or_default()
-    }
-
-    pub fn headless(&self) -> (u16, u16) {
-        self.settings().headless().unwrap_or((200, 120))
     }
 
     pub fn history_bytes(&self) -> usize {

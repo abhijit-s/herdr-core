@@ -22,7 +22,8 @@ pub struct Empty {}
 
 pub use crate::network::{
     NetworkAccessResult, NetworkBlockResult, NetworkInviteCancelResult, NetworkInviteCreateParams, NetworkInviteResult,
-    NetworkLeaveResult, NetworkRelaysResult, NetworkStatusResult, PendingInviteSummary, RelayEndpointView,
+    NetworkLeaveResult, NetworkLoginCancelResult, NetworkLoginStartParams, NetworkLoginStartResult,
+    NetworkLoginWaitResult, NetworkRelaysResult, NetworkStatusResult, PendingInviteSummary, RelayEndpointView,
 };
 
 #[derive(Serialize, JsonSchema)]
@@ -305,7 +306,7 @@ pub struct RunParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<String>,
     /// Initial size before the program starts. Omitted: the configured
-    /// headless size (default 200 columns by 120 rows). Later viewers resize normally.
+    /// headless size (default 200 columns by 120 rows). Viewer claims set later sizes.
     #[arg(skip)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<InitialSize>,
@@ -520,7 +521,7 @@ pub struct AttachParams {
     #[arg(skip)]
     #[serde(default)]
     pub display: crate::viewers::Display,
-    /// Back after a dropped line: sets the size only once active again.
+    /// Join passively. With no leader, take control only if the grid matches or has never been set.
     #[arg(skip)]
     #[serde(default)]
     pub resumed: bool,
@@ -934,6 +935,16 @@ pub struct MachineAddParams {
 pub struct MachineParams {
     /// The machine's name.
     pub machine: String,
+}
+
+#[derive(clap::Args, Serialize, Deserialize, JsonSchema)]
+pub struct MachineRmParams {
+    /// The machine's name.
+    pub machine: String,
+    /// Remove only the SSH entry, even when a network device has the same name.
+    #[arg(long = "ssh")]
+    #[serde(default)]
+    pub ssh_only: bool,
 }
 
 #[derive(clap::Args, Serialize, Deserialize, JsonSchema)]
