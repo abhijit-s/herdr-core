@@ -120,6 +120,28 @@ The fork runs upstream's `PtyIo` (`de6cc39`, 0.1.19): the holder's master is non
 
 **Branch bases.** Fork feature branches start from fork master, and fork master tracks `upstream/master` through these syncs. A branch for an upstream PR starts from `upstream/master` and holds only that change, since a PR offers every commit upstream lacks. Each sync also checks every open upstream PR branch against `upstream/master`: one that conflicts gets `upstream/master` merged in, its build and tests rerun, and is pushed; one that still merges cleanly is left alone, so the PR gets no noise commits.
 
+### 2026-12-11: `35ece25..a1a839e` (`upstream/master`)
+
+Merged 12 upstream commits into the fork's `265d9b6`. Two conflicts. No fork fix needed; two fork fixes retire.
+
+- `8519dde` (#577) schedules holder output fairly across terminals: a per-terminal `OutputQueue` (`holder/output.rs`, `TURN` 8 KiB) replaces the channel and `Backlog`, with terminal serials, a handover state and `tests/holder_output.rs`; the raw-holder test helpers move to `tests/common/holder.rs`. `0c5908c` (#551) holds DSR's `0n` behind an image query like DA1. `659a754` keeps a terminal's size when viewers detach. `3ecbc6a` and `8d61ce7` are upstream's versions of the fork's macOS test and CI fixes. `a1a839e`, `06570d4`, `00c2934`, `164f7a5`, `eba403a`, `f738bc9`, `4d737f5` network features and fixes. All taken as written.
+- `crates/herdr-core/src/holder.rs`: #577 rewrote the code the fork's gather patch sits in. Resolved to `perf/holder-gather` (upstream PR #246, `590b074`) as it is, where the same conflict was solved: the gather sits in front of #577's queue (see its section above). `platform/mod.rs` also takes that branch's placement of `PtyOutput`; `platform/unix.rs` and `platform/windows_pty.rs` auto-merged identical to it. `git diff upstream/master` on those files shows only the gather.
+- `crates/herdr-core/src/relay.rs`: the module comment takes upstream's DA1 and `0n` sentence, then the fork's title-stack sentence.
+- `platform/macos_session.rs` and `.github/workflows/ci.yml` merged to upstream's text, equal to the fork's (see "macOS login-session test builds with the IPC listener").
+- `tests/m1.rs` auto-merged: the fork's gather and title-stack tests use upstream's `common::holder` helpers and keep `python3()`.
+- Open upstream PR branches against `upstream/master` (`git merge-tree`): `perf/holder-gather` (#246), `up/observe-eof` (#184) and `up/title-stack` (#265) all merge cleanly, so none is updated.
+- Built in its own target dir with Zig 0.16.0; clippy and tests with Rust 1.95.0 (CI's).
+
+| Gate (macOS) | master `265d9b6` | branch |
+| --- | --- | --- |
+| `cargo fmt --all --check` | | pass |
+| clippy `--all-targets --locked -D warnings` | | pass |
+| clippy for `x86_64-pc-windows-msvc` (Zig stubbed) | | pass |
+| `cargo test --locked --no-fail-fast` | 728 passed, 1 failed, 4 ignored (48 result lines) | 757 passed, 1 failed, 4 ignored (49 result lines) |
+
+- The failure on both: upstream's `network::store::tests::lock_contention_blocks_second_holder_until_drop` ("lock available after drop"), which passes alone; the fork doesn't touch `network/store.rs`. The 29 more tests are upstream's (#577's holder and output-queue tests, network tests).
+- Not run: `cargo deny` (not installed), Linux and Windows suites. Not installed with this merge: `just install` restarts the running core, which waits for the owner.
+
 ### 2026-12-09: `23bae62..35ece25` (`upstream/master`)
 
 Merged 7 upstream commits into the fork's `d05e59e` (merge `480603f`). No conflicts. Two fork fixes, both for macOS and both upstream candidates.
