@@ -120,6 +120,25 @@ The fork runs upstream's `PtyIo` (`de6cc39`, 0.1.19): the holder's master is non
 
 **Branch bases.** Fork feature branches start from fork master, and fork master tracks `upstream/master` through these syncs. A branch for an upstream PR starts from `upstream/master` and holds only that change, since a PR offers every commit upstream lacks. Each sync also checks every open upstream PR branch against `upstream/master`: one that conflicts gets `upstream/master` merged in, its build and tests rerun, and is pushed; one that still merges cleanly is left alone, so the PR gets no noise commits.
 
+### 2026-12-11b: `a1a839e..aa37143` (`upstream/master`)
+
+Merged 1 upstream commit into the fork's `e405758`. No conflicts. No fork fix needed.
+
+- `aa37143` records a network peer's shadowed core id when its SSH machine was added first, so the herd hides the duplicate row (`network/links.rs`, `tests/network/app_plumbing.rs`), taken as written. The fork changes nothing in `network/` or `remote`. Its lock order (view, then core, with the core lock dropped before `reconcile`) matches the code around it, and the new reconcile runs only on the first change.
+- Consumer impact: herdr-app's `97a21d50` (its 2026-12-11b sync) stops removing the SSH machine after adding it to the herd and relies on this fix to hide the duplicate. Install this core with or before that app build.
+- Open upstream PR branches against `upstream/master` (`git merge-tree`): `perf/holder-gather` (#246), `up/observe-eof` (#184) and `up/title-stack` (#265) all merge cleanly, so none is updated.
+- Built in its own target dir with Zig 0.16.0; clippy and tests with Rust 1.95.0 (CI's).
+
+| Gate (macOS) | master `e405758` | branch |
+| --- | --- | --- |
+| `cargo fmt --all --check` | | pass |
+| clippy `--all-targets --locked -D warnings` | | pass |
+| `cargo test --locked --no-fail-fast` | 757 passed, 1 failed, 4 ignored (49 result lines, the 2026-12-11 sync's branch run) | 757 passed, 1 failed, 4 ignored (49 result lines) |
+
+- The failure on both: upstream's `network::store::tests::lock_contention_blocks_second_holder_until_drop`, which passes alone here too.
+- No performance run: the change is in network link bookkeeping, not on the holder, output or idle paths.
+- Not run: Windows clippy, `cargo deny` (not installed), Linux and Windows suites. Not installed with this merge: the core install restarts the running core, which waits for the owner.
+
 ### 2026-12-11: `35ece25..a1a839e` (`upstream/master`)
 
 Merged 12 upstream commits into the fork's `265d9b6`. Two conflicts. No fork fix needed; two fork fixes retire.
