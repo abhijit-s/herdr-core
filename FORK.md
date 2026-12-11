@@ -120,6 +120,28 @@ The fork runs upstream's `PtyIo` (`de6cc39`, 0.1.19): the holder's master is non
 
 **Branch bases.** Fork feature branches start from fork master, and fork master tracks `upstream/master` through these syncs. A branch for an upstream PR starts from `upstream/master` and holds only that change, since a PR offers every commit upstream lacks. Each sync also checks every open upstream PR branch against `upstream/master`: one that conflicts gets `upstream/master` merged in, its build and tests rerun, and is pushed; one that still merges cleanly is left alone, so the PR gets no noise commits.
 
+### 2026-12-12: `aa37143..fd5e917` (`upstream/master`)
+
+Merged 3 upstream commits into the fork's `95a3ca3`. Two conflicts, both additions beside fork code. No fork fix needed.
+
+- `1bd90b3` (#386) falls back to the terminal's OSC 7 report for its working directory when Linux denies reading the process's cwd: `Terminal::reported_pwd` (`ghostty-vt/src/lib.rs`), `reported_directory` and the `about(pid, reported_cwd)` callback (`foreground.rs`). `bbfde5c` (#534) scopes holder discovery on Windows; `fd5e917` slices network ticket-refresh sleeps so they survive a host suspend. All taken as written.
+- `crates/ghostty-vt/src/lib.rs`: the fork's title-stack methods (`push_title`, `pop_title`, `title_stack`, `set_title_stack`), then upstream's `reported_pwd`.
+- `crates/herdr-core/src/foreground.rs`: the fork's `at_root_shell` and `CRASH_TAIL_WAIT`, then upstream's `reported_directory`. The foreground loop auto-merged: upstream's `about(pid, || …reported_pwd…)` call, then the fork's crash-tail check on the result.
+- Auto-merged, checked: `platform/mod.rs`, `platform/unix.rs`, `runtime/holders.rs`, `runtime/tests.rs`, `schema/hc.openrpc.json`.
+- Consumer impact: none for herdr-app; no RPC (remote procedure call) or CLI (command-line interface) shape changes.
+- Open upstream PR branches against `upstream/master` (`git merge-tree`): `up/title-stack` (#265) conflicts in `ghostty-vt/src/lib.rs` (the same spot as above) and gets `upstream/master` merged in; `perf/holder-gather` (#246) and `up/observe-eof` (#184) merge cleanly and are left alone.
+- Built in its own target dir with Zig 0.16.0; clippy and tests with Rust 1.95.0 (CI's).
+
+| Gate (macOS) | master `95a3ca3` | branch |
+| --- | --- | --- |
+| `cargo fmt --all --check` | | pass |
+| clippy `--all-targets --locked -D warnings` | | pass |
+| `cargo test --locked --no-fail-fast` | 757 passed, 1 failed, 4 ignored (49 result lines, the 2026-12-11b sync's branch run) | 759 passed, 0 failed, 4 ignored (49 result lines) |
+
+- `network::store::tests::lock_contention_blocks_second_holder_until_drop`, the known flake, passed in this full run. The one more test is upstream's.
+- No performance run: the changes are a cwd fallback on Linux, Windows discovery and network sleeps, none on the holder, output or idle paths.
+- Not run: Windows clippy, `cargo deny` (not installed), Linux and Windows suites. Not installed with this merge: the core install restarts the running core, which waits for the owner.
+
 ### 2026-12-11b: `a1a839e..aa37143` (`upstream/master`)
 
 Merged 1 upstream commit into the fork's `e405758`. No conflicts. No fork fix needed.
