@@ -5,6 +5,7 @@ mod cloud;
 #[path = "../common/mod.rs"]
 mod common;
 mod self_hosted;
+mod streams;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -324,6 +325,112 @@ fn hosted_login_invite_join_remote_run_access_narrowing_and_p2p_revoke_while_mir
 }
 
 #[test]
+fn mutual_peer_names_survive_network_restart() {
+    let rt = TestRuntime::new();
+    let relay = SelfHostedRelay::start(&rt.handle());
+    let linux = common::named_core("linux");
+    let mac = common::named_core("mac");
+    linux.json(&[
+        "network",
+        "new",
+        "--relay",
+        &relay.url,
+        "--ca-sha256",
+        &relay.ca_sha256,
+        "--claim",
+        &relay.claim_token,
+        "--name",
+        "linux",
+    ]);
+    linux.json(&["server", "status"]);
+    wait_until("linux connected to relay", || linux.json(&["network", "status"])["sync_state"] == "connected");
+    mac.json(&["join", linux.json(&["invite"])["token"].as_str().unwrap(), "--name", "mac"]);
+    wait_connected(&mac, "linux");
+    wait_connected(&linux, "mac");
+    mac.json(&["server", "stop"]);
+    assert!(linux.hc(&["server", "restart"]).status.success());
+    assert!(machine_state(&linux, "mac").is_some(), "{}", linux.json(&["machine", "ls"]));
+    mac.json(&["server", "status"]);
+    wait_connected(&mac, "linux");
+    wait_connected(&linux, "mac");
+}
+
+#[test]
+fn mutual_peer_names_track_network_members() {
+    use common::{as_parent, get, named_core, run, script, text};
+    let rt = TestRuntime::new();
+    let relay = SelfHostedRelay::start(&rt.handle());
+    let b = named_core("linux");
+    std::fs::write(b.root.join("state/herdr-core/test/peers.json"), r#"{"old":{"name":"mac","calls_me":"linux"}}"#)
+        .unwrap();
+    b.json(&[
+        "network",
+        "new",
+        "--relay",
+        &relay.url,
+        "--ca-sha256",
+        &relay.ca_sha256,
+        "--claim",
+        &relay.claim_token,
+        "--name",
+        "linux",
+    ]);
+    run(&b, &["sh", "-c", &script(&b, "r state=idle; cat")]);
+    let join = |name: &str| {
+        let s = named_core(name);
+        s.json(&["join", b.json(&["invite"])["token"].as_str().unwrap(), "--name", name]);
+        wait_connected(&s, "linux");
+        run(&s, &["sleep", "100"]);
+        s
+    };
+    let a = join("mac");
+    wait_connected(&b, "mac");
+    let spawn = |s: &Session| as_parent(s, "t1", &["run", "--bg", "--on", "linux", "sleep", "100"]);
+    let first = spawn(&a);
+    let before = get(&b, "t2")["parent"].clone();
+    as_parent(&a, "t1", &["send", "linux/t1", "hello"]);
+    wait_until("message", || text(&b, "t1").contains("hello"));
+    let message = text(&b, "t1");
+    let wait = as_parent(&a, "t1", &["wait", "--children", "all", "--timeout", "0.2"]);
+    let c = join("mac");
+    let members = || {
+        b.json(&["machine", "ls"])["machines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|m| m["name"].as_str().filter(|n| n.starts_with("mac~")).map(str::to_owned))
+            .collect::<Vec<_>>()
+    };
+    wait_until("two distinct members", || members().len() == 2);
+    let second = spawn(&c);
+    let parents = [get(&b, "t2")["parent"].clone(), get(&b, "t3")["parent"].clone()];
+    let local = get(&a, "linux/t2")["parent"].clone();
+    assert_eq!(before, "mac/t1");
+    assert!(message.contains("<hc from=\"mac/t1\">hello</hc>"));
+    assert_eq!(wait["ended"], false);
+    assert_eq!(wait["children"][0]["terminal"], "linux/t2");
+    assert_ne!(parents[0], parents[1]);
+    for name in members() {
+        assert!(parents.contains(&json!(format!("{name}/t1"))));
+    }
+    for p in [&first["parent"], &local, &second["parent"]] {
+        assert_eq!(p, "t1");
+    }
+
+    // An existing SSH parent's name remains its own when a namesake joins.
+    let mut ssh = named_core("desk");
+    ssh.env.push(common::fake_ssh(&ssh, &[("linux", &b)]));
+    run(&ssh, &["sleep", "100"]);
+    ssh.json(&["machine", "add", "linux"]);
+    spawn(&ssh);
+    let guest = join("desk");
+    let guest_child = spawn(&guest);
+    assert_eq!(guest_child["parent"], "t1");
+    assert_eq!(get(&b, "t4")["parent"], "desk/t1");
+    assert!(get(&b, "t5")["parent"].as_str().unwrap().starts_with("desk~"));
+}
+
+#[test]
 fn self_hosted_claim_invite_join_run_and_revoke() {
     let rt = TestRuntime::new();
     let relay = SelfHostedRelay::start(&rt.handle());
@@ -403,16 +510,52 @@ fn hosted_ticket_refresh_and_revoked_403() {
     assert!(refreshed_exp > initial_exp + 1800, "ticket_exp should advance: {initial_exp} -> {refreshed_exp}");
     assert_eq!(cloud.ticket_name(login["own_key"].as_str().unwrap()).as_deref(), Some("admin"));
 
-    // Flip mock cloud `/ticket` & `/chain` to 403 "caller is not a live network member"
-    // and reload -> core transitions cleanly to `removed` without crashing.
+    let b = Session::new();
+    let inv = a.json(&["invite", "--no-admin"]);
+    join_via_stdin(&b, inv["token"].as_str().unwrap(), "worker");
+    wait_connected(&b, "admin");
+
     cloud.set_force_403_not_live(true, 1);
-    let mut conn = a.connect();
-    let _ = conn.call(1, "network.reload", json!({}));
-    wait_until("device reports removed on 403 NotLiveMember", || {
-        a.json(&["network", "status"])["sync_state"] == "removed"
+    b.connect().call(1, "network.reload", json!({}));
+    wait_until("cloud refusal parks relays", || {
+        let st = b.json(&["network", "status"]);
+        st["relay_state"] == "cut" && st["sync_state"] == "offline"
     });
-    assert!(cloud.ticket_refresh_calls() >= 2, "reload should have hit /ticket and received 403");
-    assert!(a.json(&["server", "status"])["pid"].as_u64().is_some());
+    wait_connected(&b, "admin");
+    assert_eq!(exec_stdout(&b, "admin", &["echo", "direct"]).trim(), "direct");
+
+    a.json(&["machine", "rm", "worker"]);
+    let rev = a.json(&["network", "status"])["rev"].as_u64().unwrap();
+    wait_until("signed revocation removes worker", || {
+        let st = b.json(&["network", "status"]);
+        st["sync_state"] == "removed" && st["rev"] == rev
+    });
+}
+
+#[test]
+fn offline_worker_learns_signed_revocation_from_cloud() {
+    let rt = TestRuntime::new();
+    let signer = SecretKey::generate();
+    let relay = HostedRelay::start(&rt.handle(), signer.public());
+    let cloud = MockCloud::start(&rt.handle(), relay.url.clone(), signer);
+    let admin = Session::new();
+    let worker = Session::new();
+    admin.json(&["login", "--cloud", &cloud.url, "--name", "admin"]);
+    wait_until("admin connected", || admin.json(&["network", "status"])["sync_state"] == "connected");
+    let invite = admin.json(&["invite", "--no-admin"]);
+    join_via_stdin(&worker, invite["token"].as_str().unwrap(), "worker");
+    wait_connected(&worker, "admin");
+    worker.json(&["server", "stop"]);
+
+    admin.json(&["machine", "rm", "worker"]);
+    let rev = admin.json(&["network", "status"])["rev"].as_u64().unwrap();
+    // With the only peer offline, the signed entry must come from the mirror.
+    admin.json(&["server", "stop"]);
+    worker.json(&["server", "status"]);
+    wait_until("offline worker fetches signed revocation", || {
+        let status = worker.json(&["network", "status"]);
+        status["sync_state"] == "removed" && status["rev"] == rev
+    });
 }
 
 #[test]
