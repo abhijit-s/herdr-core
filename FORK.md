@@ -120,6 +120,16 @@ The fork runs upstream's `PtyIo` (`de6cc39`, 0.1.19): the holder's master is non
 
 **Branch bases.** Fork feature branches start from fork master, and fork master tracks `upstream/master` through these syncs. A branch for an upstream PR starts from `upstream/master` and holds only that change, since a PR offers every commit upstream lacks. Each sync also checks every open upstream PR branch against `upstream/master`: one that conflicts gets `upstream/master` merged in, its build and tests rerun, and is pushed; one that still merges cleanly is left alone, so the PR gets no noise commits.
 
+### 2026-12-18: `fd5e917..6ce331d` (`upstream/master`)
+
+Merged 8 upstream commits into the fork's `bf96853`. Three conflicts, all where upstream's `74d904e` changed a busy check next to fork code.
+
+- `74d904e` counts a terminal as blocked when a child record is blocked, even with no root status, by reading the word through `crate::status::state`. `f16ec01`, `2df14d7`, `a5c3037`, `0a7e36a`, `2e93bc1` and `6ce331d` are `herdr network` work: hosted relay tickets renew in place, relays park on a cloud not-live-member, commands stream and loopback ports forward, remote parents and waits stay tied to their peer across renames, and client-only members join without a core identity. `a66d95c` moves to iroh 1.7 and requires relay protocol v3, so mobile clients and any self-hosted relay must speak v3. All taken as written.
+- `crates/herdr-core/src/stitch.rs`: the fork's free `ready(st, id, lines)` keeps its place, and its busy check takes upstream's `crate::status::state(t)` form; upstream's inline closure goes.
+- `crates/herdr-core/src/api.rs` (`terminal_read`): upstream's `crate::status::state` chain with the fork's `pending` field on `ReadResult`.
+- `crates/herdr-core/tests/m5.rs`: the fork's shell-job tests, then upstream's `a_startup_blocked_child_record_ends_wait_and_blocks_send`.
+- The fork's other direct `t.status` reads were checked: the rest are upstream's own (`viewers.rs`, `input.rs`, `api/waiting.rs`, `status.rs`), unchanged.
+
 ### 2026-12-12: `aa37143..fd5e917` (`upstream/master`)
 
 Merged 3 upstream commits into the fork's `95a3ca3`. Two conflicts, both additions beside fork code. No fork fix needed.
