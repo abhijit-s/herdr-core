@@ -120,6 +120,14 @@ The fork runs upstream's `PtyIo` (`de6cc39`, 0.1.19): the holder's master is non
 
 **Branch bases.** Fork feature branches start from fork master, and fork master tracks `upstream/master` through these syncs. A branch for an upstream PR starts from `upstream/master` and holds only that change, since a PR offers every commit upstream lacks. Each sync also checks every open upstream PR branch against `upstream/master`: one that conflicts gets `upstream/master` merged in, its build and tests rerun, and is pushed; one that still merges cleanly is left alone, so the PR gets no noise commits.
 
+### 2026-12-20: `6ce331d..8789776` (`upstream/master`)
+
+Merged 1 upstream commit into the fork's `878fb62`. No conflicts, no fork fix needed.
+
+- `8789776` keeps Codex's pasted messages whole on Windows. Under ConPTY (`platform::CONPTY`), the relay answers a program's query for win32 input mode (DEC mode 9001, which Ghostty doesn't track) from the mode it follows, through `Terminal::replace_response` (`ghostty-vt/src/lib.rs`), which swaps a reply only when it matches what the parser just emitted. Elsewhere the reply stays "unknown". The relay's `win32_input` is plain state, no longer a one-shot change, and a replay after a handover starts from the terminal's recorded mode. Taken as written.
+- Auto-merged, checked: `ghostty-vt/src/lib.rs` (beside the fork's title-stack methods), `platform/mod.rs`, `relay.rs`, `runtime/holders.rs`, `viewers.rs`.
+- Open upstream PR branches (#184, #246, #265) all still merge cleanly into `upstream/master`, so they are left alone.
+
 ### 2026-12-18: `fd5e917..6ce331d` (`upstream/master`)
 
 Merged 8 upstream commits into the fork's `bf96853`. Three conflicts, all where upstream's `74d904e` changed a busy check next to fork code.
