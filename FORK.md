@@ -14,11 +14,13 @@ This fork of [herdrdev/herdr-core](https://github.com/herdrdev/herdr-core) is th
 - Tests: `fork_build::tests` (the `--version` line, a well-formed build, git in a temporary repository: no git gives none, a commit gives its sha, an edit adds `.dirty`, untracked files do not), `tests/m0.rs` (`server status` keeps the version and has a `build`).
 - Files: `crates/herdr-core/{build.rs, fork_build.rs, src/fork_build.rs, src/lib.rs, src/api.rs, src/api/types.rs, src/cli.rs, src/cli/update.rs, tests/m0.rs}`, `schema/hc.openrpc.json`, `scripts/mac-bundle`
 
-### A piped observer ends at end of input
+### A piped observer keeps recording at end of input
 
-`fix/observe-eof` (fork fix, upstream PR #184): `hc attach --observe` with a stdin that is not a terminal and reaches end of input (`< /dev/null`, a closed pipe) spun at about 100% CPU. At EOF stdin stays readable, so `read_stdin` returned None at once on every turn and the attach loop's `None => {}` waited on it again. The loop now ends on None whether or not stdin is a terminal, as the `detached = !tty` comment intended, and prints `[detached from <address>]` like a closed window. (A piped attach without `--observe` is refused before the loop, `attach.rs` `run`.) One loop serves Unix and Windows, whose `read_stdin` also returns None at end of input, so both are fixed.
+Fork fix, replacing `fix/observe-eof` (upstream PR #184) in the 2026-12-30 sync. `hc attach --observe` with a stdin that is not a terminal and reaches end of input (`< /dev/null`, a closed pipe) spins at about 100% CPU on upstream: at EOF stdin stays readable, so `read_stdin` returns None at once on every turn and the attach loop's `None => {}` asks it again. The loop now stops reading stdin at that point (`stdin_open`) and waits its usual 100 ms per turn instead, so the observer keeps receiving output without spinning. A closed window (`None if tty`) still detaches, as upstream has it, and a detach key, the terminal's end, a lost core or a signal still end the observer. One loop serves Unix and Windows, whose `read_stdin` also returns None at end of input.
 
-- Tests: `tests/m2.rs` `a_piped_observer_ends_when_its_input_does` (exits within 5 s, success, the terminal stays live).
+- Why not end the observer, as `fix/observe-eof` did: upstream's #746 (`5102f7d`) records a terminal with `hc attach --observe b > file </dev/null &` and expects the recording to go on (`tests/m2.rs` `recording_to_a_file_does_not_close_an_attach_loop`). Ending at EOF broke that, so the fork follows upstream's meaning and fixes only the spin.
+- Upstream PR #184 (branch `up/observe-eof`) still ends the observer at EOF, so it no longer matches the fork and contradicts upstream's #746. The branch and PR are left as they are.
+- Tests: `tests/m2.rs` `a_piped_observer_keeps_recording_after_its_input_ends` (a `</dev/null` observer records output sent over a second after its input ended, ends when the terminal is killed, and used under 500 ms of CPU in that time; it fails on `fix/observe-eof`, which stops recording, and on upstream's loop, which used about 1.3 s). Upstream's `recording_to_a_file_does_not_close_an_attach_loop` passes.
 - Files: `crates/herdr-core/src/attach.rs`, `crates/herdr-core/tests/m2.rs`
 
 ### A launch task ends when its agent exits to the shell
@@ -119,6 +121,38 @@ The fork runs upstream's `PtyIo` (`de6cc39`, 0.1.19): the holder's master is non
 ## Upstream syncs
 
 **Branch bases.** Fork feature branches start from fork master, and fork master tracks `upstream/master` through these syncs. A branch for an upstream PR starts from `upstream/master` and holds only that change, since a PR offers every commit upstream lacks. Each sync also checks every open upstream PR branch against `upstream/master`: one that conflicts gets `upstream/master` merged in, its build and tests rerun, and is pushed; one that still merges cleanly is left alone, so the PR gets no noise commits.
+
+### 2026-12-30: `d8bfa75..d9b3e0d` (`upstream/master`)
+
+Merged 7 upstream commits into the fork's `e4679ee` (merge `20e4862`). No textual conflicts. One fork patch changed to follow upstream's meaning.
+
+- `5102f7d` (#746) refuses an attach that would loop through other terminals, and records a terminal with a piped observer (`hc attach --observe b > file </dev/null &`) that must keep recording. That contradicted the fork's `fix/observe-eof`, which ended a piped observer at end of input (`recording_to_a_file_does_not_close_an_attach_loop` failed every run). The owner chose upstream's meaning: the observer keeps recording, and the fork fixes only the spin (see A piped observer keeps recording at end of input). The fork's `a_piped_observer_ends_when_its_input_does` is replaced by `a_piped_observer_keeps_recording_after_its_input_ends`.
+- `d9b3e0d` stable machine route ids and exact selectors, `9649427` (#684) a rename fallback on NFS, `60d98ae` the relogin warning, `0067371` (#631) the remote address in removal hints, `83dd504` (#382) `windows32` from `uname`, `59d586a` (#691) SSH logins whose shell startup exits non-zero. Taken as written.
+- Auto-merged, checked: `api.rs`, `attach.rs`, `platform/unix.rs`, `runtime/tests.rs`, `viewers.rs`, `tests/common/mod.rs` (the fork's `python3()` kept), `tests/m2.rs`, `tests/remote.rs`, `schema/hc.openrpc.json`. `git diff upstream/master` on `holder.rs` and `platform/unix.rs` shows only the gather patch.
+- Open upstream PR branches against `upstream/master` (`git merge-tree`): #265 (`up/title-stack`), #246 (`perf/holder-gather`) and #184 (`up/observe-eof`) merge cleanly and are left alone. #184 no longer matches the fork (above).
+- Built in its own target dir with Zig 0.16.0; clippy and tests with Rust 1.95.0 (CI's).
+
+| Gate (macOS) | branch |
+| --- | --- |
+| `cargo fmt --all --check` | pass |
+| clippy `--all-targets --locked -D warnings` | pass |
+| `cargo test --locked --no-fail-fast` | 805 passed, 2 failed, 4 ignored (49 result lines) |
+| the two failures alone | `network::store::tests::lock_contention_blocks_second_holder_until_drop` passed, `distribution` `a_machine_of_another_cpu_gets_the_released_build_for_it` passed |
+
+- Both failures are known flakes under the full suite's load. A run before the attach change also failed `stream::tests::loopback_prefers_v4_then_retries_only_when_unavailable` and `remote` `a_reverse_send_waits_for_a_draft_but_bounds_a_stuck_peer`; both passed alone.
+- Not run: master's suite (the flakes above are the known ones), Linux and Windows suites.
+
+### 2026-12-28: `b7a5ad1..d8bfa75` (`upstream/master`)
+
+Merged 2 upstream commits into the fork's `c1675c7` (fork PR #41, merge `15b8aae`). No conflicts. Recorded from git history after the fact.
+
+- `342a780` keeps the remote environment when a connection starts the core (`platform/unix_login.rs`, `platform/mod.rs`, `machines.rs`, `tests/login_environment.rs`). `d8bfa75` bounds unfinished kitty image uploads by the image storage limit (`ghostty-vt/kitty-upload.patch`, applied in `ghostty-vt/build.rs`). Both taken as written.
+
+### 2026-12-23: `8789776..b7a5ad1` (`upstream/master`)
+
+Merged 3 upstream commits into the fork's `2edd8cc` (fork PR #40, merge `00cfd61`). No conflicts. Recorded from git history after the fact.
+
+- `fae26f2` negotiates size control so mode 2048 resizes reach programs (`attach.rs`, beside the fork's end-of-input handling at the time). `cd34039` finishes interrupted stitch probes without waiting a quiet second (`stitch.rs`, beside the fork's screen-first reads). `b7a5ad1` defaults inbound-restricted network invites to member. All taken as written.
 
 ### 2026-12-20: `6ce331d..8789776` (`upstream/master`)
 

@@ -726,6 +726,64 @@ fn a_terminal_cannot_attach_to_itself() {
 }
 
 #[test]
+fn recording_to_a_file_does_not_close_an_attach_loop() {
+    for record_first in [true, false] {
+        let s = Session::new();
+        let bin = s.bin.display();
+        let log = s.root.join("recording");
+        let a = run(&s, &["sh", "-c", "echo from-a; exec sh"]);
+        let b = run(&s, &["sh", "-c", "echo from-b; exec sh"]);
+        let record = || {
+            s.json(&["send", &a, &format!("{bin} attach --observe {b} > {} </dev/null &", log.display())]);
+        };
+        let recorded = |marker: &str| std::fs::read_to_string(&log).unwrap_or_default().contains(marker);
+        if record_first {
+            record();
+            wait_until("recording b", || recorded("from-b"));
+        }
+        s.json(&["send", &b, &format!("{bin} attach {a}")]);
+        wait_until("b shows a", || text(&s, &b).contains("from-a"));
+        if !record_first {
+            record();
+        }
+        wait_until("recording b showing a", || recorded("from-a"));
+    }
+}
+
+#[test]
+fn a_pipe_can_still_show_the_attached_terminal() {
+    let s = Session::new();
+    let bin = s.bin.display();
+    let a = run(&s, &["sh", "-c", "echo from-a; exec sh"]);
+    let b = run(&s, &["sh", "-c", &format!("{bin} attach {a}")]);
+    wait_until("b shows a", || text(&s, &b).contains("from-a"));
+    s.json(&["send", &a, &format!("{bin} attach --observe {b} | tee /dev/null")]);
+    wait_until("loop refused", || text(&s, &a).contains("already shows"));
+}
+
+#[test]
+fn a_terminal_cannot_attach_to_one_that_shows_it() {
+    // c shows b shows a: a showing either would send the same output round forever.
+    let s = Session::new();
+    let bin = s.bin.display().to_string();
+    let attached_to = |t: &str| run(&s, &["sh", "-c", &format!("{bin} attach {t}; sleep 100")]);
+    let a = run(&s, &["sh", "-c", "echo from-a; sleep 100"]);
+    let b = attached_to(&a);
+    let c = attached_to(&b);
+    wait_until("the chain", || text(&s, &c).contains("from-a"));
+
+    let mut conn = Framed::open(&s);
+    let mut attach =
+        |t: &str| conn.call("terminal.attach", json!({"terminal": t, "caller": a, "cols": 80, "rows": 24}));
+    for t in [&b, &c] {
+        let reply = attach(t);
+        assert_eq!(reply["error"]["data"]["kind"], "refused", "{t}: {reply}");
+    }
+    s.json(&["kill", &b]);
+    wait_until("c no longer shows a", || attach(&c)["result"]["channel"].is_u64());
+}
+
+#[test]
 fn a_late_reply_from_the_viewers_terminal_never_reaches_the_program() {
     let s = Session::new();
     let got = s.root.join("got");
@@ -815,33 +873,41 @@ fn hc_attach_relays_both_ways_and_detaches_on_ctrl_backslash() {
     assert_eq!(size(&s, &inner), (90, 25));
 }
 
+/// A piped observer whose input ends keeps recording, without spinning on its
+/// closed input, and ends with the terminal.
 #[test]
-fn a_piped_observer_ends_when_its_input_does() {
+fn a_piped_observer_keeps_recording_after_its_input_ends() {
     let s = Session::new();
-    let t = run(&s, &["sh", "-c", "echo observed; sleep 60"]);
-    let mut observer = s
+    let t = run(&s, &["sh", "-c", "echo before-eof; exec sh"]);
+    let log = s.root.join("observed");
+    // Reaped below with wait4, which also gives its CPU time.
+    let pid = s
         .cmd()
-        .args(["--json", "attach", "--observe", &t])
+        .args(["attach", "--observe", &t])
         .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
+        .stdout(std::fs::File::create(&log).unwrap())
+        .stderr(std::process::Stdio::null())
         .spawn()
-        .unwrap();
+        .unwrap()
+        .id() as libc::pid_t;
+    let recorded = |marker: &str| std::fs::read_to_string(&log).unwrap_or_default().contains(marker);
+    wait_until("the observer records", || recorded("before-eof"));
+    std::thread::sleep(Duration::from_secs(1));
+    s.json(&["send", &t, "echo after-eof"]);
+    wait_until("the observer still records", || recorded("after-eof"));
+
+    s.json(&["kill", &t]);
     let start = Instant::now();
-    let status = loop {
-        if let Some(status) = observer.try_wait().unwrap() {
-            break status;
-        }
-        if start.elapsed() > Duration::from_secs(5) {
-            let _ = observer.kill();
-            let _ = observer.wait();
-            panic!("the observer kept running after its input ended");
+    let (mut status, mut usage) = (0, unsafe { std::mem::zeroed::<libc::rusage>() });
+    while unsafe { libc::wait4(pid, &mut status, libc::WNOHANG, &mut usage) } == 0 {
+        if start.elapsed() > Duration::from_secs(10) {
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+            panic!("the observer kept running after its terminal ended");
         }
         std::thread::sleep(Duration::from_millis(20));
-    };
-    let mut err = String::new();
-    std::io::Read::read_to_string(&mut observer.stderr.take().unwrap(), &mut err).unwrap();
-    assert!(status.success(), "observer failed: {status}\n{err}");
-    assert!(err.contains(&format!("detached from {t}")), "{err}");
-    assert_eq!(get(&s, &t)["state"], "live", "observing must not end the terminal");
+    }
+    let cpu = |tv: libc::timeval| Duration::from_secs(tv.tv_sec as u64) + Duration::from_micros(tv.tv_usec as u64);
+    let used = cpu(usage.ru_utime) + cpu(usage.ru_stime);
+    // It lived over a second past its input's end: polling that closed input would use about as much CPU.
+    assert!(used < Duration::from_millis(500), "the observer used {used:?} of CPU");
 }
