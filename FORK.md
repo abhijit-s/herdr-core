@@ -122,6 +122,21 @@ The fork runs upstream's `PtyIo` (`de6cc39`, 0.1.19): the holder's master is non
 
 **Branch bases.** Fork feature branches start from fork master, and fork master tracks `upstream/master` through these syncs. A branch for an upstream PR starts from `upstream/master` and holds only that change, since a PR offers every commit upstream lacks. Each sync also checks every open upstream PR branch against `upstream/master`: one that conflicts gets `upstream/master` merged in, its build and tests rerun, and is pushed; one that still merges cleanly is left alone, so the PR gets no noise commits.
 
+### 2027-01-02: `f53993c..5276397` (`upstream/master`)
+
+Merged 2 upstream commits into the fork's `3781d72` (merge `39c2ad3`). No conflicts.
+
+- `1a7b837` client-only network joins, `5276397` departing admins removed from the herd (`network/rpc/leave.rs`, `hc network leave --local-only`). Taken as written. herdr-app's 2027-01-02 sync ports the matching Settings change, whose "Remove from this computer anyway" runs `--local-only`: install this core with or before that app build.
+- Auto-merged, checked: `api.rs`, `api/types.rs`, `schema/hc.openrpc.json`.
+- Open upstream PR branches against `upstream/master` (`git merge-tree`): #265 (`up/title-stack`), #246 (`perf/holder-gather`) and #184 (`up/observe-eof`) merge cleanly and are left alone.
+
+| Gate (macOS) | branch |
+| --- | --- |
+| `cargo fmt --all --check` | pass |
+| clippy `--all-targets --locked -D warnings` (Rust 1.95.0) | pass |
+| `cargo test --locked --no-fail-fast` | 822 passed, 1 failed, 4 ignored (52 result lines) |
+| the failures alone | `distribution` `a_machine_of_another_cpu_gets_the_released_build_for_it` passed; an earlier run's `stream::tests::loopback_prefers_v4_then_retries_only_when_unavailable` passed |
+
 ### 2026-12-30: `d8bfa75..d9b3e0d` (`upstream/master`)
 
 Merged 7 upstream commits into the fork's `e4679ee` (merge `20e4862`). No textual conflicts. One fork patch changed to follow upstream's meaning.
